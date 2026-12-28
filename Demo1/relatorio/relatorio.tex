@@ -1,0 +1,374 @@
+% Relatório da Demo 1. Compila com pdfLaTeX: latexmk -pdf relatorio.tex
+\documentclass[11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[brazilian]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[a4paper, margin=2.5cm]{geometry}
+\usepackage{graphicx}
+\usepackage[export]{adjustbox} % recorte dos prints
+\usepackage{float}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{caption}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage[hidelinks]{hyperref}
+
+% ------------------------------------------------------------ Dados da capa
+\newcommand{\disciplina}{CPS764 -- Fundamentos e Técnicas para Infraestrutura Definida por Software}
+\newcommand{\semestre}{2026.3}
+\newcommand{\professor}{Diego L. C. Dutra}
+\newcommand{\autores}{Vivian Souza & DRE 123205793}
+
+% ------------------------------------------------------------ Links
+\newcommand{\linkcodigo}{\url{https://github.com/mssvivian/CPS764-2026.3}}
+\newcommand{\linkvideos}{%
+  \href{https://drive.google.com/drive/folders/1f_56AOkWnpsQtaUFE0B_ca5dBGRx-hnv?usp=sharing}%
+  {\nolinkurl{drive.google.com/drive/folders/1f_56AOkWnpsQtaUFE0B_ca5dBGRx-hnv}}}
+
+\hypersetup{pdftitle={Demo 1 -- Mininet: an SDN emulator}, pdfauthor={Vivian Souza}}
+\graphicspath{{../}}
+\setlist{topsep=3pt, itemsep=2pt}
+
+% ------------------------------------------------------------ Código
+\definecolor{fundo}{HTML}{F4F5F7}
+\definecolor{comentario}{HTML}{5B6470}
+\definecolor{palavra}{HTML}{1F5FAE}
+\lstset{
+  basicstyle=\ttfamily\footnotesize, backgroundcolor=\color{fundo},
+  commentstyle=\color{comentario}, keywordstyle=\color{palavra},
+  breaklines=true, breakatwhitespace=true, columns=fullflexible, keepspaces=true,
+  showstringspaces=false, upquote=true, frame=none, xleftmargin=4pt, xrightmargin=4pt,
+  aboveskip=8pt, belowskip=8pt,
+  literate={á}{{\'a}}1 {é}{{\'e}}1 {í}{{\'i}}1 {ó}{{\'o}}1 {ú}{{\'u}}1
+           {â}{{\^a}}1 {ê}{{\^e}}1 {ô}{{\^o}}1 {ã}{{\~a}}1 {õ}{{\~o}}1
+           {à}{{\`a}}1 {ç}{{\c c}}1 {Á}{{\'A}}1 {É}{{\'E}}1 {Ú}{{\'U}}1
+}
+\lstdefinestyle{shell}{language=bash, keywordstyle=, deletekeywords={}}
+\lstdefinestyle{py}{language=Python}
+\lstdefinestyle{saida}{language=}
+\newcommand{\cod}[1]{\texttt{#1}}
+
+\begin{document}
+% ------------------------------------------------------------ Capa
+\begin{titlepage}
+  \centering
+  {\large\scshape Universidade Federal do Rio de Janeiro\par}
+  \vspace{4pt}
+  {\disciplina\par}
+  \vfill
+  \rule{\linewidth}{1.2pt}\par
+  \vspace{0.8cm}
+  {\Huge\bfseries Demo 1\par}
+  \vspace{0.6cm}
+  {\Large Mininet: an SDN emulator\par}
+  \vspace{0.8cm}
+  \rule{\linewidth}{0.4pt}\par
+  \vfill
+  {\scshape Autoria\par}
+  \vspace{6pt}
+  {\large\begin{tabular}{l@{\hspace{1.2cm}}l}\autores\end{tabular}\par}
+  \vspace{1cm}
+  {\scshape Professor\par}
+  \vspace{6pt}
+  {\large \professor\par}
+  \vfill
+  Rio de Janeiro, \semestre
+\end{titlepage}
+
+\tableofcontents
+\clearpage
+
+% ------------------------------------------------------------ 1
+\section{Introdução}
+
+Em uma rede definida por software (SDN), as decisões de encaminhamento ficam em um controlador, que instala regras nos switches pelo protocolo OpenFlow. Esta demonstração usa o Mininet, que emula hosts, switches e enlaces em uma única máquina, para criar redes desse tipo pela linha de comando e pela API Python. As topologias foram testadas com o controlador de referência do OpenFlow e com o ONOS, um controlador externo. A Tarefa~1 usa a CLI, a Tarefa~2 usa a API Python e a Tarefa~3 automatiza a criação das topologias a partir do tipo e das especificações.
+
+\subsection{Ambiente}
+
+\begin{table}[H]
+  \centering
+  \caption{Ambiente usado nos testes.}
+  \begin{tabular}{ll}
+    \toprule
+    Componente & Versão ou configuração \\
+    \midrule
+    Sistema operacional & Ubuntu 22.04.5 LTS \\
+    Mininet & 2.3.0 \\
+    Open vSwitch & 2.17.12 \\
+    Controlador de referência & \cod{ovs-testcontroller}, porta 6633 \\
+    ONOS & contêiner Docker \cod{onosproject/onos}, porta 6653 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+No Ubuntu 22.04 o controlador de referência se chama \cod{ovs-testcontroller}, mas o Mininet procura por \cod{controller}. Por isso criei um link simbólico entre os dois. Ele roda na porta 6633 porque a 6653 é usada pelo ONOS.
+
+No ONOS, os aplicativos pedidos no enunciado foram ativados com o comando \cod{app activate}: \cod{hostprovider}, \cod{mobility}, \cod{lldpprovider}, \cod{ofagent}, \cod{openflow-base}, \cod{openflow}, \cod{roadm}, \cod{proxyarp} e \cod{fwd}.
+
+% ------------------------------------------------------------ 2
+\section{Tarefa 1: topologias pela CLI}
+
+\subsection{Controlador de referência}
+
+\begin{lstlisting}[style=shell]
+sudo mn --topo single,10 --controller ref,port=6633 --test pingall
+sudo mn --topo linear,5 --controller ref,port=6633 --test pingall
+sudo mn --topo tree,depth=3,fanout=2 --controller ref,port=6633 --test pingall
+\end{lstlisting}
+
+\begin{itemize}
+  \item \textbf{Single:} um único switch (\cod{s1}) ligado diretamente aos 10 hosts.
+  \item \textbf{Linear:} 5 switches em fila, com um host em cada um. Um pacote de \cod{h1} para \cod{h5} atravessa os 5 switches.
+  \item \textbf{Tree:} árvore com 3 níveis de switches ($1+2+4=7$), em que cada nó tem 2 filhos. Os 8 hosts ficam ligados aos switches das folhas.
+\end{itemize}
+
+As opções usadas são:
+
+\begin{itemize}
+  \item \cod{-{}-topo}: define o tipo da topologia e os seus parâmetros. Na tree, \cod{depth} é o número de níveis de switches e \cod{fanout} é o número de filhos de cada um.
+  \item \cod{-{}-controller ref,port=6633}: inicia o controlador de referência na porta 6633. Ele funciona como um \emph{learning switch}, que aprende em qual porta está cada endereço MAC.
+  \item \cod{-{}-test pingall}: cada host faz um ping para todos os outros e a rede é encerrada em seguida.
+\end{itemize}
+
+\subsection{ONOS}
+
+\begin{lstlisting}[style=shell]
+sudo mn --topo single,10 --mac --controller remote,ip=127.0.0.1,port=6653 --switch ovs,protocols=OpenFlow13 --test pingall+pingall
+
+sudo mn --topo linear,5 --mac --controller remote,ip=127.0.0.1,port=6653 --switch ovs,protocols=OpenFlow13 --wait --test none --post testa_ping.txt
+
+sudo mn --topo tree,depth=3,fanout=2 --mac --controller remote,ip=127.0.0.1,port=6653 --switch ovs,protocols=OpenFlow13 --wait --test none --post testa_ping.txt
+\end{lstlisting}
+
+As topologias são as mesmas, mas o Mininet não inicia um controlador: os switches se conectam ao ONOS, que já está em execução. As opções que mudam são:
+
+\begin{itemize}
+  \item \cod{-{}-controller remote,ip=127.0.0.1,port=6653}: endereço e porta do ONOS, que roda na mesma máquina.
+  \item \cod{-{}-switch ovs,protocols=OpenFlow13}: usa o Open vSwitch com OpenFlow 1.3.
+  \item \cod{-{}-mac}: usa endereços MAC fixos e simples nos hosts (\cod{00:00:00:00:00:01} em \cod{h1}, por exemplo). O motivo está na Seção~\ref{sec:problemas}.
+  \item \cod{-{}-test pingall+pingall}: roda o \cod{pingall} duas vezes seguidas.
+  \item \cod{-{}-wait}: espera todos os switches se conectarem ao controlador.
+  \item \cod{-{}-test none -{}-post testa\_ping.txt}: não roda um teste pronto e executa os comandos do arquivo depois que a rede sobe. O arquivo espera 5~s e roda o \cod{pingall} duas vezes.
+\end{itemize}
+
+A linear e a tree usam o arquivo porque têm mais de um switch, e o ONOS precisa de alguns segundos para descobrir os enlaces entre eles. A single não tem esses enlaces, então o teste pode começar logo.
+
+Quem decide o caminho dos pacotes é o \emph{Reactive Forwarding} (\cod{fwd}), um dos aplicativos do ONOS ativados na preparação do ambiente. Ele é reativo porque só cria regras quando há tráfego: quando chega um pacote sem regra correspondente, o switch o envia ao ONOS, e o aplicativo calcula o caminho e instala as regras nos switches. Os pacotes seguintes são encaminhados direto pelos switches. Sem uso, as regras expiram depois de 10~s. A primeira rodada do \cod{pingall} faz o ONOS aprender os hosts e a segunda confirma o resultado.
+
+\subsection{Resultados}
+
+\begin{table}[H]
+  \centering
+  \caption{Resultados da Tarefa 1. Os enlaces incluem as ligações entre switches e entre host e switch.}
+  \begin{tabular}{lccccc}
+    \toprule
+    Topologia & Switches & Hosts & Enlaces & Referência & ONOS \\
+    \midrule
+    Single, 10 hosts & 1 & 10 & 10 & 90/90 & 90/90 \\
+    Linear, 5 switches & 5 & 5 & 9 & 20/20 & 20/20 \\
+    Tree, profundidade 3, fanout 2 & 7 & 8 & 14 & 56/56 & 56/56 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Todos os testes deram 0\% de perda. Com $n$ hosts, o \cod{pingall} faz $n(n-1)$ pings. As Figuras~\ref{fig:t1single} a~\ref{fig:t1tree} mostram as topologias na interface do ONOS, que conta cada ligação entre switches nos dois sentidos. Elas foram capturadas em execuções com a CLI do Mininet aberta, porque os comandos acima encerram a rede ao final do teste.
+
+\begin{figure}[H]
+  \centering
+  \adjincludegraphics[trim={.2\width} {.05\height} 0 {.05\height}, clip, width=.8\linewidth]{Tarefa1/prints/2.1_topologia_single.png}
+  \caption{Single com 10 hosts no ONOS.}\label{fig:t1single}
+\end{figure}
+\begin{figure}[H]
+  \centering
+  \adjincludegraphics[trim={.2\width} {.05\height} 0 {.05\height}, clip, width=.8\linewidth]{Tarefa1/prints/2.2_topologia_linear.png}
+  \caption{Linear com 5 switches e 5 hosts no ONOS (4 ligações entre switches, 8 links).}
+\end{figure}
+\begin{figure}[H]
+  \centering
+  \adjincludegraphics[trim={.2\width} {.05\height} 0 {.05\height}, clip, width=.8\linewidth]{Tarefa1/prints/2.3_topologia_tree.png}
+  \caption{Tree com profundidade 3 e fanout 2 no ONOS (6 ligações entre switches, 12 links).}\label{fig:t1tree}
+\end{figure}
+
+\subsection{Problemas encontrados}\label{sec:problemas}
+
+O controlador de referência é criado e destruído junto com a rede. O ONOS é um serviço à parte e guarda dados da rede anterior, o que causou perda de pacotes de duas formas:
+
+\begin{itemize}
+  \item \textbf{Hosts duplicados (50\% de perda).} Sem \cod{-{}-mac}, o Mininet sorteia MACs novos a cada execução. O ONOS ficava com dois registros para o mesmo IP e respondia com o MAC que não existia mais. Passei a fixar os MACs e a remover os hosts antigos.
+  \item \textbf{Regras antigas (3\% a 15\% de perda).} O ONOS também guardava as regras dos switches desconectados. Como os switches e os MACs se repetem, as regras de uma topologia valiam na seguinte. Na linear, por exemplo, o \cod{s4} mandava os pacotes de \cod{h5} para \cod{h4} pela porta 2, que era a porta correta na tree. Resolvi ligando no ONOS a opção \cod{purgeOnDisconnection}, que apaga as regras quando o switch se desconecta.
+\end{itemize}
+
+O script \cod{limpa\_onos.sh} é executado entre uma topologia e outra. Ele limpa o Mininet com \cod{mn -c}, liga essa opção e remove, pela API REST do ONOS, os switches desconectados e os hosts antigos.
+
+% ------------------------------------------------------------ 3
+\section{Tarefa 2: topologias pela API Python}
+
+\subsection{Implementação}
+
+Usei o nível alto da API, com subclasses de \cod{Topo} e a classe \cod{Mininet}. Dentro do método \cod{build} de cada topologia, os nós e enlaces são criados com \cod{addSwitch}, \cod{addHost} e \cod{addLink}.
+
+As classes ficam em \cod{topologias.py} e o \cod{tarefa2.py} define os parâmetros do enunciado e o teste de cada uma. A árvore é criada de forma recursiva: cada switch cria os seus filhos e o último nível cria os hosts.
+
+A rede é criada com as mesmas configurações da Tarefa~1: \cod{RemoteController} aponta para o ONOS, \cod{OVSSwitch} usa OpenFlow 1.3, \cod{autoSetMacs} equivale ao \cod{-{}-mac} e \cod{waitConnected} equivale ao \cod{-{}-wait}.
+
+\subsection{Execução}
+
+O argumento é o nome da topologia, que é criada, testada e encerrada automaticamente:
+
+\begin{lstlisting}[style=shell]
+sudo python3 tarefa2.py single
+sudo python3 tarefa2.py linear
+sudo python3 tarefa2.py tree
+\end{lstlisting}
+
+Antes do teste, o script espera o ONOS descobrir os enlaces: 5~s na single e na linear e 31~s na tree, que tem muito mais switches. O teste também roda duas vezes.
+
+\subsection{Resultados}
+
+\begin{table}[H]
+  \centering
+  \caption{Resultados da Tarefa 2, todos com 0\% de perda.}
+  \begin{tabular}{lcccc}
+    \toprule
+    Topologia & Switches & Hosts & Enlaces & Pings recebidos \\
+    \midrule
+    Single, 13 hosts & 1 & 13 & 13 & 156/156 \\
+    Linear, 10 switches e 10 hosts & 10 & 10 & 19 & 90/90 \\
+    Tree, profundidade 4, fanout 5 & 156 & 625 & 780 & 2/2 (\cod{h1} e \cod{h625}) \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Na tree são $1+5+25+125=156$ switches e $5^4=625$ hosts. O \cod{pingall} completo teria 390.000 pings, então o teste foi feito entre o primeiro e o último host. Eles ficam em ramos diferentes da árvore e o ping passa pelo switch raiz. A saída abaixo mostra a primeira rodada:
+
+\begin{lstlisting}[style=saida]
+*** Topologia: 156 switches, 625 hosts, 780 enlaces
+*** Controlador remoto: 127.0.0.1:6653
+[...]
+*** Aguardando 31 s a descoberta dos enlaces
+h1 -> h625
+h625 -> h1
+*** Results: 0% dropped (2/2 received)
+\end{lstlisting}
+
+\begin{figure}[H]
+  \centering
+  \adjincludegraphics[trim={.2\width} {.05\height} 0 {.05\height}, clip, width=.8\linewidth]{Tarefa2/prints/T2.1_single.png}
+  \caption{Single com 13 hosts no ONOS.}
+\end{figure}
+\begin{figure}[H]
+  \centering
+  \adjincludegraphics[trim={.2\width} {.05\height} 0 {.05\height}, clip, width=.8\linewidth]{Tarefa2/prints/T2.2_linear.png}
+  \caption{Linear com 10 switches e 10 hosts no ONOS (9 ligações entre switches, 18 links).}
+\end{figure}
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=.8\linewidth]{Tarefa2/prints/T2.3_tree.png}
+  \caption{Parte da tree com profundidade 4 e fanout 5 no ONOS (156 switches, 310 links). Os hosts não aparecem porque a imagem foi capturada antes de eles gerarem tráfego.}
+\end{figure}
+
+% ------------------------------------------------------------ 4
+\section{Tarefa 3: automação}
+
+\subsection{Interface do script}
+
+O \cod{tarefa3.py} cria a topologia a partir do tipo e das especificações passadas na linha de comando, com as mesmas classes da Tarefa~2. Cada tipo é um subcomando do \cod{argparse}, com as suas próprias opções.
+
+\begin{table}[H]
+  \centering
+  \caption{Tipos e opções do \cod{tarefa3.py}.}
+  \begin{tabularx}{\linewidth}{llX}
+    \toprule
+    Tipo & Opções & Observação \\
+    \midrule
+    \cod{linear} & \cod{-{}-switches}, \cod{-{}-hosts} & Hosts distribuídos em rodízio entre os switches \\
+    \cod{tree} & \cod{-{}-depth}, \cod{-{}-fanout} & Hosts apenas nas folhas \\
+    \cod{single} & \cod{-{}-hosts} & Um único switch \\
+    Todos & \cod{-{}-ip}, \cod{-{}-porta} & Endereço do ONOS (padrão: \cod{127.0.0.1} e \cod{6653}) \\
+    Todos & \cod{-{}-teste} & O que fazer com a rede no ar \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+A opção \cod{-{}-teste} aceita quatro valores: \cod{cli} abre a CLI do Mininet e é o padrão, \cod{pingall} testa todos os hosts, \cod{par} testa só o primeiro e o último e \cod{nenhum} apenas cria e encerra a rede.
+
+\subsection{Execução}
+
+Usei parâmetros diferentes dos da Tarefa~2:
+
+\begin{lstlisting}[style=shell]
+sudo python3 tarefa3.py linear --switches 4 --hosts 8 --teste pingall
+sudo python3 tarefa3.py tree --depth 2 --fanout 3 --teste pingall
+\end{lstlisting}
+
+\begin{itemize}
+  \item \textbf{Linear:} 4 switches em fila e 8 hosts, com 2 hosts em cada switch.
+  \item \textbf{Tree:} 2 níveis de switches ($1+3=4$) e $3^2=9$ hosts, com 3 em cada switch folha.
+\end{itemize}
+
+\subsection{Resultados}
+
+\begin{table}[H]
+  \centering
+  \caption{Resultados da Tarefa 3, todos com 0\% de perda.}
+  \begin{tabular}{lcccc}
+    \toprule
+    Topologia & Switches & Hosts & Enlaces & Pings recebidos \\
+    \midrule
+    Linear, 4 switches e 8 hosts & 4 & 8 & 11 & 56/56 \\
+    Tree, profundidade 2, fanout 3 & 4 & 9 & 12 & 72/72 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+As Figuras~\ref{fig:t3linear} e~\ref{fig:t3tree} mostram a saída no terminal, com as duas rodadas do \cod{pingall}.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=.72\linewidth]{Tarefa3/prints/T3.1_linear.png}
+  \caption{Teste da linear com 4 switches e 8 hosts.}\label{fig:t3linear}
+\end{figure}
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=.72\linewidth]{Tarefa3/prints/T3.2_tree.png}
+  \caption{Teste da tree com profundidade 2 e fanout 3.}\label{fig:t3tree}
+\end{figure}
+
+\subsection{Validação}
+
+Valores menores que 1 são recusados antes de a rede ser criada. No exemplo, a profundidade 0 não é válida:
+
+\begin{lstlisting}[style=saida]
+$ python3 tarefa3.py tree --depth 0 --fanout 2
+tarefa3.py tree: error: argument --depth: precisa ser um inteiro >= 1
+\end{lstlisting}
+
+% ------------------------------------------------------------ 5
+\section{Código e vídeos}
+
+O código das três tarefas está no GitHub e os vídeos da demonstração estão no Google Drive, um por tarefa:
+
+\begin{itemize}
+  \item \textbf{Código:} \linkcodigo
+  \item \textbf{Vídeos:} \linkvideos
+\end{itemize}
+
+\begin{table}[H]
+  \centering
+  \caption{Conteúdo dos vídeos.}
+  \begin{tabular}{llc}
+    \toprule
+    Arquivo & Conteúdo & Duração \\
+    \midrule
+    \cod{Demo1\_Tarefa1.webm} & Topologias pela CLI, com os dois controladores & 2min43s \\
+    \cod{Demo1\_Tarefa2.webm} & Topologias pela API Python & 5min40s \\
+    \cod{Demo1\_Tarefa3.webm} & Automação da criação de topologias & 1min37s \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\end{document}
