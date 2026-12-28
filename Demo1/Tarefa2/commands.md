@@ -10,7 +10,7 @@ docker start onos
 ```
 
 ```bash
-../limpa_onos.sh
+../../limpa_onos.sh
 sudo -v
 ```
 
@@ -90,7 +90,7 @@ h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13
 ```
 
 ```bash
-../limpa_onos.sh
+../../limpa_onos.sh
 ```
 
 ## 2.2 Linear com 10 switches e 10 hosts
@@ -156,7 +156,7 @@ h1 h2 h3 h4 h5 h6 h7 h8 h9 h10
 ```
 
 ```bash
-../limpa_onos.sh
+../../limpa_onos.sh
 ```
 
 ## 2.3 Tree com profundidade 4 e fanout 5
@@ -193,5 +193,5 @@ c0
 ```
 
 ```bash
-../limpa_onos.sh
+../../limpa_onos.sh
 ```

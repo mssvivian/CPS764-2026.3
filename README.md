@@ -6,6 +6,8 @@ Trabalhos da disciplina, período 2026.3 (COS/UFRJ).
 |---|---|
 | [Demo1](Demo1) | Topologias no Mininet pela CLI e pela API Python, com o controlador de referência e o ONOS |
 
+O `limpa_onos.sh` limpa o Mininet e o ONOS entre uma topologia e outra e é usado em todas as demos.
+
 ## Demo 1
 
 - [Relatório](Demo1/relatorio/relatorio.pdf)

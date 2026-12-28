@@ -8,7 +8,7 @@ docker start onos
 ```
 
 ```bash
-../limpa_onos.sh
+../../limpa_onos.sh
 sudo -v
 ```
 
@@ -223,7 +223,7 @@ completed in 6.361 seconds
 ```
 
 ```bash
-../limpa_onos.sh
+../../limpa_onos.sh
 ```
 
 ### 2.2 Linear com 5 switches e 5 hosts
@@ -280,7 +280,7 @@ completed in 11.390 seconds
 ```
 
 ```bash
-../limpa_onos.sh
+../../limpa_onos.sh
 ```
 
 ### 2.3 Tree com profundidade 3 e fanout 2
@@ -341,5 +341,5 @@ completed in 11.842 seconds
 ```
 
 ```bash
-../limpa_onos.sh
+../../limpa_onos.sh
 ```

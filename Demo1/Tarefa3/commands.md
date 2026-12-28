@@ -16,7 +16,7 @@ docker start onos
 ```
 
 ```bash
-../limpa_onos.sh
+../../limpa_onos.sh
 sudo -v
 ```
 
@@ -100,7 +100,7 @@ h1 h2 h3 h4 h5 h6 h7 h8
 ```
 
 ```bash
-../limpa_onos.sh
+../../limpa_onos.sh
 ```
 
 ## 3.3 Tree com profundidade 2 e fanout 3
@@ -164,7 +164,7 @@ h1 h2 h3 h4 h5 h6 h7 h8 h9
 ```
 
 ```bash
-../limpa_onos.sh
+../../limpa_onos.sh
 ```
 
 ## 3.4 Especificação inválida
