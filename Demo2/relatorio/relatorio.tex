@@ -1,0 +1,537 @@
+% Relatório da Demo 2. Compila com pdfLaTeX: latexmk -pdf relatorio.tex
+\documentclass[11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[brazilian]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[a4paper, margin=2.5cm]{geometry}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usepackage{float}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{caption}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage[hidelinks]{hyperref}
+
+% ------------------------------------------------------------ Dados da capa
+\newcommand{\disciplina}{CPS764 -- Fundamentos e Técnicas para Infraestrutura Definida por Software}
+\newcommand{\semestre}{2026.3}
+\newcommand{\professor}{Diego L. C. Dutra}
+\newcommand{\autores}{Vivian Souza & DRE 123205793}
+
+% ------------------------------------------------------------ Links
+\newcommand{\linkcodigo}{\url{https://github.com/mssvivian/CPS764-2026.3}}
+\newcommand{\linkvideos}{%
+  \href{https://drive.google.com/drive/folders/1imkDtcg-maAJ--0tIPpWj9W9m2Kedx8E?usp=drive_link}%
+  {\nolinkurl{drive.google.com/drive/folders/1imkDtcg-maAJ--0tIPpWj9W9m2Kedx8E}}}
+
+\hypersetup{pdftitle={Demo 2 -- ONOS with Mininet}, pdfauthor={Vivian Souza}}
+\graphicspath{{../}}
+\setlist{topsep=3pt, itemsep=2pt}
+
+% ------------------------------------------------------------ Código
+\definecolor{fundo}{HTML}{F4F5F7}
+\definecolor{comentario}{HTML}{5B6470}
+\definecolor{palavra}{HTML}{1F5FAE}
+\lstset{
+  basicstyle=\ttfamily\footnotesize, backgroundcolor=\color{fundo},
+  commentstyle=\color{comentario}, keywordstyle=\color{palavra},
+  breaklines=true, breakatwhitespace=true, columns=fullflexible, keepspaces=true,
+  showstringspaces=false, upquote=true, frame=none, xleftmargin=4pt, xrightmargin=4pt,
+  aboveskip=8pt, belowskip=8pt,
+  literate={á}{{\'a}}1 {é}{{\'e}}1 {í}{{\'i}}1 {ó}{{\'o}}1 {ú}{{\'u}}1
+           {â}{{\^a}}1 {ê}{{\^e}}1 {ô}{{\^o}}1 {ã}{{\~a}}1 {õ}{{\~o}}1
+           {à}{{\`a}}1 {ç}{{\c c}}1 {Á}{{\'A}}1 {É}{{\'E}}1 {Ú}{{\'U}}1
+}
+\lstdefinestyle{shell}{language=bash, keywordstyle=, deletekeywords={}}
+\lstdefinestyle{py}{language=Python}
+\lstdefinestyle{saida}{language=}
+\newcommand{\cod}[1]{\texttt{#1}}
+
+\begin{document}
+% ------------------------------------------------------------ Capa
+\begin{titlepage}
+  \centering
+  {\large\scshape Universidade Federal do Rio de Janeiro\par}
+  \vspace{4pt}
+  {\disciplina\par}
+  \vfill
+  \rule{\linewidth}{1.2pt}\par
+  \vspace{0.8cm}
+  {\Huge\bfseries Demo 2\par}
+  \vspace{0.6cm}
+  {\Large ONOS with Mininet: intents, CLI e API REST\par}
+  \vspace{0.8cm}
+  \rule{\linewidth}{0.4pt}\par
+  \vfill
+  {\scshape Autoria\par}
+  \vspace{6pt}
+  {\large\begin{tabular}{l@{\hspace{1.2cm}}l}\autores\end{tabular}\par}
+  \vspace{1cm}
+  {\scshape Professor\par}
+  \vspace{6pt}
+  {\large \professor\par}
+  \vfill
+  Rio de Janeiro, \semestre
+\end{titlepage}
+
+\tableofcontents
+\clearpage
+
+% ------------------------------------------------------------ 1
+\section{Introdução}
+
+Esta demonstração compara duas formas de encaminhamento no ONOS. A primeira é o \emph{Reactive Forwarding}, um aplicativo do controlador que instala regras nos switches à medida que recebe pacotes sem regra correspondente. A segunda são os \emph{intents}, com os quais se especifica a conectividade desejada, por exemplo entre dois hosts, e o ONOS calcula o caminho e instala as regras necessárias em cada switch.
+
+Os testes foram realizados pela CLI do ONOS (Tarefa~1) e repetidos pela API REST (Tarefa~2). Na Tarefa~3, os switches, as regras e os namespaces foram verificados diretamente no Linux.
+
+\subsection{Ambiente}
+
+\begin{table}[H]
+  \centering
+  \caption{Ambiente usado nos testes.}
+  \begin{tabular}{ll}
+    \toprule
+    Componente & Versão ou configuração \\
+    \midrule
+    Sistema operacional & Ubuntu 22.04.5 LTS \\
+    Mininet & 2.3.0 \\
+    Open vSwitch & 2.17.12, com OpenFlow 1.3 \\
+    ONOS & 3.0.0, contêiner Docker \cod{onosproject/onos} \\
+    Portas do ONOS & 6653 (OpenFlow), 8101 (CLI) e 8181 (API REST) \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+No ONOS, os aplicativos pedidos no enunciado foram ativados com \cod{app activate}: \cod{hostprovider}, \cod{mobility}, \cod{lldpprovider}, \cod{ofagent}, \cod{openflow-base}, \cod{openflow}, \cod{roadm} e \cod{proxyarp}. O \cod{fwd}, que corresponde ao \emph{Reactive Forwarding}, é ativado e desativado durante os testes.
+
+\subsection{Topologia}\label{sec:topologia}
+
+A rede tem 4 switches e 7 hosts. O \cod{s2} fica no centro e não tem hosts, de modo que todo o tráfego entre hosts de switches diferentes passa por ele.
+
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}[
+      sw/.style={draw, rounded corners=2pt, fill=palavra!15, minimum width=1.1cm, minimum height=.7cm, font=\ttfamily},
+      ho/.style={draw, circle, fill=fundo, minimum size=.75cm, inner sep=0pt, font=\ttfamily\small},
+      pt/.style={font=\scriptsize, fill=white, inner sep=1pt}]
+    \node[sw] (s1) at (-3.6,0) {s1};
+    \node[sw] (s2) at (0,0) {s2};
+    \node[sw] (s3) at (3.6,0) {s3};
+    \node[sw] (s4) at (0,-2) {s4};
+    \node[ho] (h1) at (-6.4,1.2) {h1};
+    \node[ho] (h2) at (-6.4,0) {h2};
+    \node[ho] (h3) at (-6.4,-1.2) {h3};
+    \node[ho] (h4) at (6.4,.7) {h4};
+    \node[ho] (h5) at (6.4,-.7) {h5};
+    \node[ho] (h6) at (-1.4,-3.6) {h6};
+    \node[ho] (h7) at (1.4,-3.6) {h7};
+    \draw (s1) -- node[pt, pos=.2] {4} node[pt, pos=.8] {1} (s2);
+    \draw (s2) -- node[pt, pos=.2] {2} node[pt, pos=.8] {3} (s3);
+    \draw (s2) -- node[pt, pos=.25] {3} node[pt, pos=.75] {3} (s4);
+    \draw (s1) -- node[pt, pos=.25] {1} (h1);
+    \draw (s1) -- node[pt, pos=.25] {2} (h2);
+    \draw (s1) -- node[pt, pos=.25] {3} (h3);
+    \draw (s3) -- node[pt, pos=.25] {1} (h4);
+    \draw (s3) -- node[pt, pos=.25] {2} (h5);
+    \draw (s4) -- node[pt, pos=.3] {1} (h6);
+    \draw (s4) -- node[pt, pos=.3] {2} (h7);
+  \end{tikzpicture}
+  \caption{Topologia usada nas três tarefas, com o número da porta de cada switch.}\label{fig:topologia}
+\end{figure}
+
+A rede é criada por um script que utiliza a API Python do Mininet:
+
+\begin{lstlisting}[style=shell]
+sudo python3 topologia.py
+\end{lstlisting}
+
+O \cod{sudo} é necessário porque o Mininet cria interfaces de rede e namespaces no sistema. A rede permanece em execução até ser interrompida com Ctrl+C, e os demais comandos são executados em um segundo terminal. Os MACs são fixos (\cod{h1} é \cod{00:00:00:00:00:01}, \cod{h2} é \cod{00:00:00:00:00:02} e assim por diante), o que permite definir os intents antes da execução. Antes de cada execução, o script \cod{limpa\_onos.sh} remove do ONOS os switches e os hosts da rede anterior.
+
+\subsection{Teste de conectividade}
+
+Todos os testes utilizam dois pings a partir do \cod{h1}: um para o \cod{h2} (\cod{10.0.0.2}), no mesmo switch, e outro para o \cod{h4} (\cod{10.0.0.4}), que atravessa o \cod{s1}, o \cod{s2} e o \cod{s3}:
+
+\begin{lstlisting}[style=shell]
+sudo ip netns exec h1 ping -c 4 -W 1 10.0.0.2
+sudo ip netns exec h1 ping -c 4 -W 1 10.0.0.4
+\end{lstlisting}
+
+\begin{itemize}
+  \item \cod{ip netns exec h1}: executa o comando seguinte dentro do namespace de rede do \cod{h1}. Portanto, o ping parte do \cod{h1}, e não da máquina que executa o Mininet.
+  \item \cod{ping -c 4}: envia 4 pacotes e encerra.
+  \item \cod{-W 1}: aguarda no máximo 1~s pela resposta, para que o teste não se prolongue quando não há conectividade.
+\end{itemize}
+
+% ------------------------------------------------------------ 2
+\section{Tarefa 1: CLI do ONOS}
+
+A CLI do ONOS é acessada por SSH, na porta 8101. O script \cod{onos.sh} envia um comando por vez, sem abrir a sessão interativa. As duas formas abaixo são equivalentes:
+
+\begin{lstlisting}[style=shell]
+./onos.sh intents -m
+ssh -p 8101 onos@127.0.0.1 "intents -m"
+\end{lstlisting}
+
+A diferença é que o script fornece a senha automaticamente.
+
+\subsection{Sem e com Reactive Forwarding}
+
+O primeiro teste foi realizado com o aplicativo desativado e o segundo, com ele ativado:
+
+\begin{lstlisting}[style=shell]
+./onos.sh app deactivate org.onosproject.fwd
+./onos.sh app activate org.onosproject.fwd
+\end{lstlisting}
+
+O comando \cod{app} gerencia os aplicativos do ONOS, e \cod{org.onosproject.fwd} é o nome completo do \emph{Reactive Forwarding}. Após cada alteração, foram executados os dois pings e consultadas as quantidades de intents e de regras:
+
+\begin{lstlisting}[style=shell]
+./onos.sh intents -m
+./onos.sh flows -c
+\end{lstlisting}
+
+\begin{itemize}
+  \item \cod{intents -m}: apresenta um resumo com a quantidade de intents em cada estado. O estado \cod{installed} indica que as regras do intent já estão nos switches.
+  \item \cod{flows -c}: apresenta apenas o número de regras de cada switch. Sem a opção \cod{-c}, o comando \cod{flows} lista todas as regras.
+\end{itemize}
+
+Em seguida, o aplicativo foi desativado durante um ping, para observar a interrupção do tráfego:
+
+\begin{lstlisting}[style=shell]
+(sleep 5; ./onos.sh app deactivate org.onosproject.fwd) & sudo ip netns exec h1 ping -c 12 -W 1 10.0.0.4
+\end{lstlisting}
+
+\begin{itemize}
+  \item \cod{(sleep 5; ...)}: aguarda 5~s e então desativa o \cod{fwd}.
+  \item \cod{\&}: executa a parte entre parênteses em segundo plano, de modo que o ping começa imediatamente.
+  \item \cod{ping -c 12}: envia 12 pacotes, um por segundo. O ping dura cerca de 12~s, e a desativação ocorre aproximadamente na metade.
+\end{itemize}
+
+Como mostra a Figura~\ref{fig:t1fwd}, não houve resposta após o sexto pacote, pois as regras instaladas pelo aplicativo são removidas quando ele é desativado.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=.62\linewidth]{Tarefa1/prints/T1.1_fwd_desativado.png}
+  \caption{O ping para o \cod{h4} é interrompido quando o \cod{fwd} é desativado.}\label{fig:t1fwd}
+\end{figure}
+
+\subsection{Host To Host Intent}
+
+O \emph{Host To Host Intent} estabelece a conectividade entre dois hosts. Com o \cod{fwd} desativado, foi criado um intent para cada par de hosts do teste:
+
+\begin{lstlisting}[style=shell]
+./onos.sh add-host-intent 00:00:00:00:00:01/None 00:00:00:00:00:02/None
+./onos.sh add-host-intent 00:00:00:00:00:01/None 00:00:00:00:00:04/None
+\end{lstlisting}
+
+O primeiro comando conecta o \cod{h1} ao \cod{h2} e o segundo, o \cod{h1} ao \cod{h4}. Os dois argumentos são os identificadores dos hosts no ONOS, no formato \cod{MAC/VLAN}. O valor \cod{None} indica que o host não pertence a uma VLAN. A ordem dos argumentos não altera o resultado, pois o intent vale para os dois sentidos.
+
+Não é necessário informar switches nem portas, pois o próprio ONOS localiza os hosts e calcula o caminho entre eles. Para isso, ele precisa ter detectado os dois hosts, o que ocorre quando eles enviam pacotes ARP. Esses pacotes chegam ao ONOS mesmo com o \cod{fwd} desativado. Por isso, os hosts já haviam sido detectados nos primeiros pings, embora estes não tenham obtido resposta.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=.62\linewidth]{Tarefa1/prints/T1.2_host_to_host.png}
+  \caption{Dois Host To Host Intents instalados e os pings com 0\% de perda.}\label{fig:t1host}
+\end{figure}
+
+Os intents e as regras que eles geraram foram consultados com:
+
+\begin{lstlisting}[style=shell]
+./onos.sh intents
+./onos.sh flows -s -n
+\end{lstlisting}
+
+\begin{itemize}
+  \item \cod{intents}: sem opções, apresenta os detalhes de cada intent, como o identificador, o estado, o tipo e os hosts conectados.
+  \item \cod{flows -s}: lista cada regra em uma única linha, com os critérios (\cod{selector}) e a ação (\cod{treatment}).
+  \item \cod{flows -n}: omite as regras do próprio ONOS, de modo que restam apenas as dos intents.
+\end{itemize}
+
+Antes do teste seguinte, todos os intents foram removidos, o que interrompeu novamente a conectividade:
+
+\begin{lstlisting}[style=shell]
+./onos.sh remove-intent -p -s
+\end{lstlisting}
+
+\begin{itemize}
+  \item \cod{remove-intent}: remove o intent indicado. Como nenhum foi especificado, o comando se aplica a todos.
+  \item \cod{-p}: exclui também o registro do intent, que de outra forma continuaria na lista com o estado \cod{withdrawn}.
+  \item \cod{-s}: aguarda a conclusão da remoção antes de encerrar o comando.
+\end{itemize}
+
+\subsection{Point To Point Intent}
+
+O \emph{Point To Point Intent} conecta uma porta de switch a outra, em um único sentido. Por isso, são necessários dois intents para cada par de hosts, um para a ida e outro para a volta:
+
+\begin{samepage}
+\begin{lstlisting}[style=shell]
+# h1 <-> h2
+./onos.sh add-point-intent --ethDst 00:00:00:00:00:02 of:0000000000000001/1 of:0000000000000001/2
+./onos.sh add-point-intent --ethDst 00:00:00:00:00:01 of:0000000000000001/2 of:0000000000000001/1
+# h1 <-> h4
+./onos.sh add-point-intent --ethDst 00:00:00:00:00:04 of:0000000000000001/1 of:0000000000000003/1
+./onos.sh add-point-intent --ethDst 00:00:00:00:00:01 of:0000000000000003/1 of:0000000000000001/1
+\end{lstlisting}
+\end{samepage}
+
+Cada comando recebe a porta em que o tráfego entra na rede e, em seguida, a porta em que ele sai. As portas são escritas no formato \cod{switch/porta}, com o identificador do switch no ONOS. No terceiro comando, que corresponde ao tráfego do \cod{h1} para o \cod{h4}, a entrada é \cod{of:0000000000000001/1}, a porta 1 do \cod{s1}, à qual o \cod{h1} está conectado. A saída é \cod{of:0000000000000003/1}, a porta 1 do \cod{s3}, à qual o \cod{h4} está conectado. O \cod{s2} não aparece no comando porque o ONOS calcula o caminho entre as duas portas.
+
+A opção \cod{-{}-ethDst} restringe o intent aos pacotes com o MAC de destino informado, que nesse exemplo é o do \cod{h4}. O motivo dessa restrição está na Seção~\ref{sec:problemas}.
+
+As consultas e a remoção utilizaram os mesmos comandos do teste anterior.
+
+\subsection{Resultados}\label{sec:resultados}
+
+\begin{table}[H]
+  \centering
+  \caption{Resultados da Tarefa 1.}\label{tab:t1}
+  \begin{tabular}{lccccccc}
+    \toprule
+    & Perda nos & & \multicolumn{5}{c}{Regras} \\
+    \cmidrule(l){4-8}
+    Teste & dois pings & Intents & \cod{s1} & \cod{s2} & \cod{s3} & \cod{s4} & Total \\
+    \midrule
+    Sem Reactive Forwarding & 100\% & 0 & 3 & 3 & 3 & 3 & 12 \\
+    Com Reactive Forwarding & 0\% & 0 & 8 & 6 & 6 & 4 & 24 \\
+    Host To Host Intent & 0\% & 2 & 7 & 5 & 5 & 3 & 20 \\
+    Point To Point Intent & 0\% & 4 & 7 & 5 & 5 & 3 & 20 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{itemize}
+  \item \textbf{Regras fixas (12).} Cada switch tem sempre 3 regras, que enviam ao ONOS os pacotes de descoberta de enlaces (LLDP e BDDP) e os de ARP. Nenhuma delas encaminha o ping, por isso a perda é de 100\% sem o \cod{fwd} e sem intents.
+  \item \textbf{Reactive Forwarding (+12).} O aplicativo solicita uma regra adicional em cada switch, que envia ao ONOS os pacotes IPv4 sem regra própria (4 regras). Os dois pings geram outras 8: 2 no \cod{s1} para o \cod{h2} e 2 em cada um dos 3 switches do caminho até o \cod{h4}. Nenhum intent é criado, pois o \cod{fwd} instala as regras diretamente. As regras de encaminhamento expiram após 10~s sem tráfego.
+  \item \textbf{Intents (+8).} São as mesmas 8 regras de encaminhamento, sem a regra de IPv4. Elas são instaladas quando o intent é criado, antes de haver tráfego, e não expiram. O \cod{s4} não está em nenhum dos caminhos e continua com 3.
+\end{itemize}
+
+Os dois tipos de intent geram o mesmo número de regras, mas com critérios diferentes. No Host To Host, a regra verifica a porta de entrada e os MACs de origem e de destino. No Point To Point, verifica a porta de entrada e o MAC de destino informado.
+
+\subsection{Problemas encontrados}\label{sec:problemas}
+
+\textbf{Point To Point sem filtro.} Em um teste sem a opção \cod{-{}-ethDst}, o ping para o \cod{h4} não apresentou perda, mas o ping para o \cod{h2} teve 100\% de perda. Os dois caminhos do \cod{h1} entram pela mesma porta do \cod{s1} e, sem o filtro, as duas regras tinham o mesmo critério e a mesma prioridade, com saídas diferentes. Com o MAC de destino como critério, cada regra passou a corresponder a um único caminho.
+
+% ------------------------------------------------------------ 3
+\section{Tarefa 2: API REST do ONOS}
+
+\subsection{Implementação}
+
+O \cod{rest.py} envia as requisições à API, em \cod{http://localhost:8181/onos/v1}, e utiliza apenas a biblioteca padrão do Python. O script exibe o método, o caminho, o corpo e o status de cada requisição e um resumo da resposta.
+
+\begin{table}[H]
+  \centering
+  \caption{Comandos do \cod{rest.py} e requisições correspondentes.}
+  \begin{tabularx}{\linewidth}{l>{\raggedright\arraybackslash}Xl}
+    \toprule
+    Comando & Função & Requisição \\
+    \midrule
+    \cod{fwd on} & Ativa o \cod{fwd} & \cod{POST /applications/\{app\}/active} \\
+    \cod{fwd off} & Desativa o \cod{fwd} & \cod{DELETE /applications/\{app\}/active} \\
+    \cod{intents} & Lista os intents & \cod{GET /intents} \\
+    \cod{flows} & Conta as regras de cada switch & \cod{GET /flows} \\
+    \cod{host-intent A B} & Conecta dois hosts & \cod{POST /intents} \\
+    \cod{point-intent A B} & Conecta A a B, só nesse sentido & \cod{POST /intents} \\
+    \cod{limpa-intents} & Remove todos os intents & \cod{DELETE /intents/\{appId\}/\{key\}} \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+Na tabela, \cod{\{app\}} corresponde a \cod{org.onosproject.fwd}. O método HTTP define a operação: \cod{GET} consulta, \cod{POST} cria ou ativa e \cod{DELETE} remove ou desativa. A API não oferece uma requisição única para remover todos os intents, por isso o \cod{limpa-intents} obtém a lista e envia um \cod{DELETE} para cada um, identificado pelo aplicativo que o criou (\cod{appId}) e pela sua chave (\cod{key}).
+
+O script converte o nome do host no MAC e na porta de switch da Figura~\ref{fig:topologia}. O corpo do Point To Point Intent de \cod{h1} para \cod{h4}, por exemplo, é:
+
+\begin{lstlisting}[style=saida]
+{"type": "PointToPointIntent",
+ "appId": "org.onosproject.cli",
+ "priority": 100,
+ "selector": {"criteria": [{"type": "ETH_DST", "mac": "00:00:00:00:00:04"}]},
+ "ingressPoint": {"device": "of:0000000000000001", "port": "1"},
+ "egressPoint": {"device": "of:0000000000000003", "port": "1"}}
+\end{lstlisting}
+
+\begin{itemize}
+  \item \cod{type}: indica qual intent deve ser criado, já que a requisição \cod{POST /intents} é a mesma para os dois tipos. Para criar um Host To Host Intent, o valor é \cod{HostToHostIntent}. Nesse caso, os campos \cod{one} e \cod{two}, com os identificadores dos dois hosts, substituem \cod{selector}, \cod{ingressPoint} e \cod{egressPoint}.
+  \item \cod{appId}: aplicativo ao qual o intent fica associado. Foi utilizado o mesmo da CLI.
+  \item \cod{priority}: prioridade das regras geradas. O valor 100 é o mesmo que a CLI utiliza por padrão.
+  \item \cod{selector}: critério de seleção dos pacotes, equivalente à opção \cod{-{}-ethDst} da CLI.
+  \item \cod{ingressPoint} e \cod{egressPoint}: portas de entrada e de saída do tráfego.
+\end{itemize}
+
+\subsection{Execução}
+
+A sequência de testes é a mesma da Tarefa~1. O \emph{Reactive Forwarding} foi desativado e ativado com:
+
+\begin{lstlisting}[style=shell]
+./rest.py fwd off
+./rest.py fwd on
+\end{lstlisting}
+
+Após cada alteração, foram executados os dois pings e as consultas \cod{./rest.py intents} e \cod{./rest.py flows}. Com o \cod{fwd} novamente desativado, foram criados os Host To Host Intents, um para cada par de hosts:
+
+\begin{lstlisting}[style=shell]
+./rest.py host-intent h1 h2
+./rest.py host-intent h1 h4
+\end{lstlisting}
+
+Depois da remoção desses intents, foram criados os Point To Point Intents, um para cada sentido:
+
+\begin{lstlisting}[style=shell]
+./rest.py point-intent h1 h2
+./rest.py point-intent h2 h1
+./rest.py point-intent h1 h4
+./rest.py point-intent h4 h1
+\end{lstlisting}
+
+Em cada um dos dois casos, após os pings, os intents e as regras foram consultados e, em seguida, os intents foram removidos:
+
+\begin{lstlisting}[style=shell]
+./rest.py intents
+./rest.py flows --regras
+./rest.py limpa-intents
+\end{lstlisting}
+
+A opção \cod{-{}-regras} exibe, além da contagem, os critérios e a porta de saída das regras criadas por aplicativos e intents.
+
+\subsection{Resultados}
+
+\begin{table}[H]
+  \centering
+  \caption{Resultados da Tarefa 2, iguais aos da Tarefa 1.}
+  \begin{tabular}{lccc}
+    \toprule
+    Teste & Perda nos dois pings & Intents & Regras \\
+    \midrule
+    Sem Reactive Forwarding & 100\% & 0 & 12 \\
+    Com Reactive Forwarding & 0\% & 0 & 24 \\
+    Host To Host Intent & 0\% & 2 & 20 \\
+    Point To Point Intent & 0\% & 4 & 20 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+As requisições de criação de intents retornaram o status 201 e as de remoção, o status 204. Assim como na Tarefa~1, a conectividade foi interrompida quando o \cod{fwd} foi desativado e quando os intents foram removidos. Os resultados coincidem porque a CLI e a API REST são interfaces para as mesmas funções do ONOS.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=.62\linewidth]{Tarefa2/prints/T2.1_point_to_point.png}
+  \caption{Point To Point Intents criados pela API REST: pings, intents e regras de cada switch.}\label{fig:t2point}
+\end{figure}
+
+% ------------------------------------------------------------ 4
+\section{Tarefa 3: verificação do sistema}
+
+As verificações foram realizadas na mesma topologia, com ferramentas do próprio sistema. As regras foram verificadas nas quatro situações das Tarefas~1 e~2.
+
+\subsection{Switches}
+
+O \cod{ovs-vsctl} consulta e altera a configuração do Open vSwitch, no qual cada switch do Mininet é uma \emph{bridge}:
+
+\begin{lstlisting}[style=shell]
+sudo ovs-vsctl list-br
+sudo ovs-vsctl list-ports s1
+sudo ovs-vsctl show
+sudo ovs-vsctl get bridge s1 protocols
+\end{lstlisting}
+
+\begin{itemize}
+  \item \cod{list-br}: lista as bridges, ou seja, os switches. São 4: \cod{s1}, \cod{s2}, \cod{s3} e \cod{s4}.
+  \item \cod{list-ports s1}: lista as portas do switch indicado. O comando foi repetido para os quatro. O \cod{s1} tem 4 e os outros têm 3, como na Figura~\ref{fig:topologia}.
+  \item \cod{show}: apresenta a configuração completa, com o controlador e as portas de cada switch. Os 4 switches estão conectados ao ONOS, na porta 6653, com \cod{is\_connected: true}.
+  \item \cod{get bridge s1 protocols}: consulta o campo \cod{protocols} do \cod{s1}, que contém a versão do OpenFlow utilizada, a 1.3.
+\end{itemize}
+
+\subsection{Namespaces}
+
+O Mininet cria um namespace de rede para cada host, mas esses namespaces não têm nome e, por isso, não aparecem no \cod{ip netns list}. Para que fossem listados, o \cod{topologia.py} associa a cada um o nome do seu host, com o comando \cod{ip netns attach}.
+
+\begin{lstlisting}[style=shell]
+ip netns list
+sudo ip netns exec h1 ip -br -4 addr show h1-eth0
+\end{lstlisting}
+
+\begin{itemize}
+  \item \cod{ip netns list}: lista os namespaces nomeados. São 7, um por host. Os switches ficam no namespace principal do sistema e, por isso, não aparecem.
+  \item \cod{ip netns exec h1}: executa o comando seguinte dentro do namespace do \cod{h1}. O comando foi repetido para todos os hosts.
+  \item \cod{ip addr show h1-eth0}: exibe os endereços da interface do host. A opção \cod{-br} resume a saída em uma linha e \cod{-4} a restringe a endereços IPv4.
+\end{itemize}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=.62\linewidth]{Tarefa3/prints/T3.1_namespaces.png}
+  \caption{Namespaces dos 7 hosts e o endereço de cada um.}\label{fig:t3netns}
+\end{figure}
+
+\subsection{Regras}
+
+O \cod{ovs-ofctl} se comunica com o switch pelo protocolo OpenFlow e permite consultar as regras instaladas nele:
+
+\begin{lstlisting}[style=shell]
+sudo ovs-ofctl -O OpenFlow13 dump-aggregate s1
+sudo ovs-ofctl -O OpenFlow13 dump-flows s1
+sudo ovs-ofctl -O OpenFlow13 dump-flows s1 | grep priority=100,
+\end{lstlisting}
+
+\begin{itemize}
+  \item \cod{-O OpenFlow13}: define a versão do protocolo. É necessária porque os switches foram configurados para aceitar apenas a 1.3.
+  \item \cod{dump-aggregate}: informa os totais do switch. O número de regras está no campo \cod{flow\_count}.
+  \item \cod{dump-flows}: lista todas as regras, com a prioridade, os critérios, a ação e o número de pacotes processados (\cod{n\_packets}).
+  \item \cod{grep priority=100,}: filtra a lista e mantém apenas as regras dos intents, que têm prioridade 100.
+\end{itemize}
+
+A Tabela~\ref{tab:t3} apresenta o total de regras dos quatro switches em cada situação.
+
+\begin{table}[H]
+  \centering
+  \caption{Número de regras em cada switch segundo o \cod{ovs-ofctl}.}\label{tab:t3}
+  \begin{tabular}{lccccc}
+    \toprule
+    Situação & \cod{s1} & \cod{s2} & \cod{s3} & \cod{s4} & Total \\
+    \midrule
+    Sem Reactive Forwarding & 3 & 3 & 3 & 3 & 12 \\
+    Com Reactive Forwarding & 8 & 6 & 6 & 4 & 24 \\
+    Host To Host Intent & 7 & 5 & 5 & 3 & 20 \\
+    Point To Point Intent & 7 & 5 & 5 & 3 & 20 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Os valores coincidem com os informados pelo ONOS na Tabela~\ref{tab:t1}, o que indica que as regras registradas pelo controlador estão instaladas nos switches. A prioridade identifica a origem de cada uma: 40000 nas regras fixas, 5 na regra de IPv4, 10 nas do \cod{fwd} e 100 nas dos intents.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=.62\linewidth]{Tarefa3/prints/T3.2_regras_host_to_host.png}
+  \caption{Total de regras e regras dos Host To Host Intents em cada switch.}\label{fig:t3regras}
+\end{figure}
+
+Após o encerramento da rede, os comandos \cod{ovs-vsctl list-br} e \cod{ip netns list} não retornaram nenhum item, o que confirma a remoção dos switches e dos namespaces.
+
+% ------------------------------------------------------------ 5
+\section{Código e vídeos}
+
+O código das três tarefas está no GitHub, na pasta \cod{Demo2}, com os comandos e as saídas completas no \cod{commands.md} de cada tarefa. Os vídeos da demonstração estão no Google Drive, um por tarefa:
+
+\begin{itemize}
+  \item \textbf{Código:} \linkcodigo
+  \item \textbf{Vídeos:} \linkvideos
+\end{itemize}
+
+\begin{table}[H]
+  \centering
+  \caption{Conteúdo dos vídeos.}
+  \begin{tabular}{llc}
+    \toprule
+    Arquivo & Conteúdo & Duração \\
+    \midrule
+    \cod{Demo2\_Tarefa1.webm} & Reactive Forwarding e intents pela CLI do ONOS & 4min10s \\
+    \cod{Demo2\_Tarefa2.webm} & Os mesmos testes pela API REST & 3min18s \\
+    \cod{Demo2\_Tarefa3.webm} & Verificação de switches, namespaces e regras & 3min45s \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\end{document}
