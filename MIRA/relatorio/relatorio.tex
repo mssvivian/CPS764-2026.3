@@ -1,0 +1,523 @@
+% Relatório do trabalho MIRA!. Compila com pdfLaTeX: latexmk -pdf relatorio.tex
+\documentclass[11pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[brazilian]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[a4paper, margin=2.5cm]{geometry}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usepackage{float}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{caption}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage[hidelinks]{hyperref}
+
+% ------------------------------------------------------------ Dados da capa
+\newcommand{\disciplina}{CPS764 -- Fundamentos e Técnicas para Infraestrutura Definida por Software}
+\newcommand{\semestre}{2026.3}
+\newcommand{\professor}{Diego L. C. Dutra}
+\newcommand{\autores}{Vivian Souza & DRE 123205793}
+
+% ------------------------------------------------------------ Links
+\newcommand{\linkcodigo}{\url{https://github.com/mssvivian/CPS764-2026.3}}
+\newcommand{\linkvideos}{%
+  \href{https://drive.google.com/drive/folders/1wdusHYXN-6SJB4nJEHQNCifWiV9HB04d?usp=sharing}%
+  {\nolinkurl{drive.google.com/drive/folders/1wdusHYXN-6SJB4nJEHQNCifWiV9HB04d}}}
+
+\hypersetup{pdftitle={MIRA! -- Serviço em dois datacenters}, pdfauthor={Vivian Souza}}
+\graphicspath{{../}}
+\setlist{topsep=3pt, itemsep=2pt}
+
+% ------------------------------------------------------------ Código
+\definecolor{fundo}{HTML}{F4F5F7}
+\definecolor{comentario}{HTML}{5B6470}
+\definecolor{palavra}{HTML}{1F5FAE}
+\lstset{
+  basicstyle=\ttfamily\footnotesize, backgroundcolor=\color{fundo},
+  commentstyle=\color{comentario}, keywordstyle=\color{palavra},
+  breaklines=true, breakatwhitespace=true, columns=fullflexible, keepspaces=true,
+  showstringspaces=false, upquote=true, frame=none, xleftmargin=4pt, xrightmargin=4pt,
+  aboveskip=8pt, belowskip=8pt,
+  literate={á}{{\'a}}1 {é}{{\'e}}1 {í}{{\'i}}1 {ó}{{\'o}}1 {ú}{{\'u}}1
+           {â}{{\^a}}1 {ê}{{\^e}}1 {ô}{{\^o}}1 {ã}{{\~a}}1 {õ}{{\~o}}1
+           {à}{{\`a}}1 {ç}{{\c c}}1 {Á}{{\'A}}1 {É}{{\'E}}1 {Ú}{{\'U}}1
+}
+\lstdefinestyle{shell}{language=bash, keywordstyle=, deletekeywords={}}
+\lstdefinestyle{py}{language=Python}
+\lstdefinestyle{saida}{language=}
+\newcommand{\cod}[1]{\texttt{#1}}
+
+\begin{document}
+% ------------------------------------------------------------ Capa
+\begin{titlepage}
+  \centering
+  {\large\scshape Universidade Federal do Rio de Janeiro\par}
+  \vspace{4pt}
+  {\disciplina\par}
+  \vfill
+  \rule{\linewidth}{1.2pt}\par
+  \vspace{0.8cm}
+  {\Huge\bfseries MIRA!\par}
+  \vspace{0.6cm}
+  {\Large Serviço em dois datacenters com contêineres, Open vSwitch e ONOS\par}
+  \vspace{0.8cm}
+  \rule{\linewidth}{0.4pt}\par
+  \vfill
+  {\scshape Autoria\par}
+  \vspace{6pt}
+  {\large\begin{tabular}{l@{\hspace{1.2cm}}l}\autores\end{tabular}\par}
+  \vspace{1cm}
+  {\scshape Professor\par}
+  \vspace{6pt}
+  {\large \professor\par}
+  \vfill
+  Rio de Janeiro, \semestre
+\end{titlepage}
+
+\tableofcontents
+\clearpage
+
+% ------------------------------------------------------------ 1
+\section{Introdução}
+
+Este trabalho é baseado no artigo \emph{MIRA!: An SDN-Based Framework for Cross-Domain Fast Migration of Ultra-Low Latency 5G Services}~\cite{mira}, que trata da migração de serviços entre domínios com o apoio de uma rede definida por software. O objetivo é implementar o cenário anterior à migração, no qual um serviço é executado em dois datacenters com contêineres e Open vSwitch (OVS), interligados por túneis.
+
+O encaminhamento é definido por \emph{Point To Point Intents} no ONOS, com o \emph{Reactive Forwarding} desativado. Além do cenário pedido, foi realizada a migração de um dos servidores entre os datacenters, com o estado dos processos preservado.
+
+\subsection{Ambiente}
+
+\begin{table}[H]
+  \centering
+  \caption{Ambiente usado nos testes.}
+  \begin{tabular}{ll}
+    \toprule
+    Componente & Versão ou configuração \\
+    \midrule
+    Computador & Ubuntu 22.04.5 LTS, com QEMU 6.2.0 e KVM \\
+    ONOS & 3.0.0, contêiner Docker \cod{onosproject/onos} \\
+    Máquinas virtuais & 2, com Ubuntu 22.04.5 LTS, 2 CPUs e 768~MB de memória \\
+    Open vSwitch & 2.17.12, com OpenFlow 1.3 \\
+    Contêineres & LXC 5.0.0, com BusyBox 1.30.1 \\
+    CRIU & 4.3 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{Cenário}\label{sec:cenario}
+
+O enunciado apresenta três máquinas. As máquinas~1 e~2 representam os datacenters e correspondem às máquinas virtuais \cod{dc1} e \cod{dc2}. A máquina~3, que executa o controlador, corresponde ao próprio computador, onde o ONOS é executado em um contêiner Docker.
+
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}[
+      sw/.style={draw, rounded corners=2pt, fill=palavra!15, minimum width=1cm, minimum height=.65cm, font=\ttfamily},
+      co/.style={draw, fill=fundo, minimum width=1.7cm, minimum height=.65cm, font=\ttfamily\small},
+      pt/.style={font=\scriptsize, fill=white, inner sep=1pt},
+      tu/.style={very thick, palavra, dashed}]
+    \draw[rounded corners=4pt] (-6.6,-2.5) rectangle (-.7,1.5);
+    \draw[rounded corners=4pt] (2.1,-2.5) rectangle (7.2,1.5);
+    \node[anchor=north west, font=\small] at (-6.5,1.45) {Máquina 1 (\texttt{dc1}, 10.10.0.1)};
+    \node[anchor=north west, font=\small] at (2.2,1.45) {Máquina 2 (\texttt{dc2}, 10.10.0.2)};
+    \node[co] (se) at (-5.4,0) {servidor};
+    \node[co] (cl) at (-5.4,-1.8) {cliente};
+    \node[sw] (s1) at (-1.8,0) {s1};
+    \node[sw] (s2) at (-1.8,-1.8) {s2};
+    \node[sw] (s3) at (3.2,-.9) {s3};
+    \node[co] (se2) at (6.1,-.9) {servidor2};
+    \node[draw, rounded corners=4pt, minimum width=3.4cm, minimum height=.9cm, align=center, font=\small] (on) at (.7,3) {Máquina 3\\ONOS};
+    \draw (se) -- node[pt, pos=.85] {1} (s1);
+    \draw (cl) -- node[pt, pos=.85] {1} (s2);
+    \draw (s1) -- node[pt, pos=.2] {2} node[pt, pos=.8] {2} (s2);
+    \draw[tu] (s1) -- node[pt, pos=.1, text=black] {3} node[pt, text=black] {VXLAN 1} node[pt, pos=.9, text=black] {2} (s3);
+    \draw[tu] (s2) -- node[pt, pos=.1, text=black] {3} node[pt, text=black] {VXLAN 2} node[pt, pos=.9, text=black] {3} (s3);
+    \draw (s3) -- node[pt, pos=.2] {4} (se2);
+    \draw[dotted, thick] (on) -- (-1.8,1.5);
+    \draw[dotted, thick] (on) -- (3.2,1.5);
+  \end{tikzpicture}
+  \caption{Cenário implementado, com o número da porta de cada switch. As linhas tracejadas são os túneis e as pontilhadas, a conexão dos switches com o ONOS. A porta 1 do \cod{s3} é reservada para o servidor migrado.}\label{fig:cenario}
+\end{figure}
+
+O serviço é acessado pelo contêiner \cod{cliente}. Como o \cod{cliente} e o \cod{servidor} estão no mesmo datacenter, o tráfego entre eles não utiliza os túneis. O \cod{servidor2}, no outro datacenter, foi incluído para que o serviço estivesse presente nos dois e para que o uso do túnel pudesse ser verificado antes da migração.
+
+\subsection{Scripts}
+
+O cenário é criado por scripts em Bash, executados no computador na ordem da Tabela~\ref{tab:scripts}. Os que configuram a rede e os contêineres enviam os comandos às máquinas virtuais por meio do \cod{vms.sh}.
+
+Os comandos deste relatório são executados na pasta \cod{MIRA} do repositório. O \cod{limpa\_onos.sh} está na raiz e o \cod{onos.sh}, na pasta \cod{Demo2}. Por isso, o \cod{onos.sh} é chamado nos comandos pelo caminho \cod{../Demo2/onos.sh}, em que \cod{..} indica a pasta acima da atual.
+
+\begin{table}[H]
+  \centering
+  \caption{Scripts usados no trabalho.}\label{tab:scripts}
+  \begin{tabularx}{\linewidth}{lX}
+    \toprule
+    Script & Função \\
+    \midrule
+    \cod{limpa\_onos.sh} & Remove do ONOS os switches, hosts e intents de execuções anteriores, pela API REST \\
+    \cod{vms.sh} & Cria, liga e desliga as máquinas virtuais e executa comandos nelas \\
+    \cod{rede.sh} & Cria os switches e os túneis e os conecta ao ONOS \\
+    \cod{conteineres.sh} & Cria os contêineres, liga cada um ao seu switch e inicia o serviço \\
+    \cod{onos.sh} & Executa um comando na CLI do ONOS, usado para criar os intents e consultar a rede \\
+    \cod{migrar.sh} & Migra o \cod{servidor} da \cod{dc1} para a \cod{dc2} \\
+    \bottomrule
+  \end{tabularx}
+\end{table}
+
+% ------------------------------------------------------------ 2
+\section{Máquinas e rede}
+
+\subsection{Máquinas virtuais}
+
+O script \cod{vms.sh} cria e controla as duas máquinas:
+
+\begin{lstlisting}[style=shell]
+./vms.sh inicia
+./vms.sh dc1 hostnamectl
+./vms.sh desliga
+\end{lstlisting}
+
+\begin{itemize}
+  \item \cod{inicia}: liga as duas máquinas. Na primeira execução, baixa a imagem do Ubuntu, cria os discos e instala o OVS.
+  \item \cod{dc1} ou \cod{dc2}, seguido de um comando: executa o comando na máquina indicada, por SSH, e exibe a saída. O \cod{hostnamectl}, por exemplo, informa o nome da máquina, o sistema operacional e o tipo de virtualização.
+  \item \cod{desliga}: desliga as duas máquinas e preserva os discos.
+\end{itemize}
+
+Cada máquina tem duas interfaces. A \cod{ger0} é usada para gerência e dá acesso ao SSH, à internet e ao ONOS. A \cod{dc0} interliga os datacenters pela rede \cod{10.10.0.0/24}, sobre a qual são criados os túneis.
+
+Na primeira execução, o script prepara cada máquina antes de ligá-la. A imagem do Ubuntu é baixada e verificada pelo seu \emph{hash}. Em seguida, o \cod{qemu-img} cria um disco que armazena apenas as diferenças em relação a essa imagem, o que evita uma cópia completa por máquina. Por fim, o \cod{cloud-init} define, na inicialização, o nome da máquina, a chave SSH, os endereços e a instalação do OVS.
+
+As máquinas são ligadas com o QEMU. O trecho a seguir mostra as opções principais para a \cod{dc1}:
+
+\begin{lstlisting}[style=shell]
+qemu-system-x86_64 -name dc1 -enable-kvm -cpu host -smp 2 -m 768 -display none -daemonize \
+    -netdev user,id=ger,hostfwd=tcp:127.0.0.1:2201-:22 \
+    -netdev socket,id=dc,localaddr=127.0.0.1:12341,udp=127.0.0.1:12342
+\end{lstlisting}
+
+\begin{itemize}
+  \item \cod{-enable-kvm} e \cod{-cpu host}: usam a virtualização do processador, o que torna a execução mais rápida do que a emulação.
+  \item \cod{-smp 2} e \cod{-m 768}: definem 2 CPUs e 768~MB de memória.
+  \item \cod{-display none} e \cod{-daemonize}: executam a máquina em segundo plano, sem janela.
+  \item \cod{-netdev user}: cria a rede da interface \cod{ger0}. A opção \cod{hostfwd} encaminha a porta 2201 do computador para a porta 22 da máquina, usada pelo SSH. Na \cod{dc2}, a porta é a 2202.
+  \item \cod{-netdev socket}: cria a rede da interface \cod{dc0}. Os quadros enviados por uma máquina são entregues à outra por UDP, como em um cabo entre as duas.
+\end{itemize}
+
+\subsection{Switches e túneis}
+
+Os três switches e as ligações da Figura~\ref{fig:cenario} são criados pelo script \cod{rede.sh}, que executa o \cod{ovs-vsctl} em cada máquina. O script define quatro funções e as chama para cada switch. Para o \cod{s1}, as chamadas são:
+
+\begin{lstlisting}[style=shell]
+switch s1
+porta s1 s1-s2 2 type=patch options:peer=s2-s1
+porta s1 vxlan1 3 type=vxlan options:remote_ip=10.10.0.2 options:key=1
+controlador s1
+espera s1
+\end{lstlisting}
+
+A função \cod{switch} cria o switch e remove antes o de mesmo nome, se existir, o que permite repetir o script. A função \cod{porta} recebe o switch, o nome da porta, o seu número e o tipo de ligação. A função \cod{controlador} conecta o switch ao ONOS, e \cod{espera} aguarda até que o ONOS instale as três regras fixas do switch, referentes a ARP, LLDP e BDDP. As três primeiras funções executam os seguintes comandos:
+
+\begin{lstlisting}[style=shell]
+sudo ovs-vsctl add-br s1 -- set bridge s1 protocols=OpenFlow13 fail-mode=secure other-config:datapath-id=0000000000000001
+sudo ovs-vsctl add-port s1 s1-s2 -- set interface s1-s2 ofport_request=2 type=patch options:peer=s2-s1
+sudo ovs-vsctl add-port s1 vxlan1 -- set interface vxlan1 ofport_request=3 type=vxlan options:remote_ip=10.10.0.2 options:key=1
+sudo ovs-vsctl set-controller s1 tcp:10.0.2.2:6653
+\end{lstlisting}
+
+\begin{itemize}
+  \item \cod{add-br}: cria o switch. A opção \cod{protocols} define a versão do OpenFlow e \cod{datapath-id} define o identificador do switch no ONOS.
+  \item \cod{fail-mode=secure}: impede que o switch encaminhe pacotes por conta própria quando não há controlador. No modo padrão, os três switches, ligados em triângulo, formariam um laço.
+  \item \cod{type=patch}: liga dois switches da mesma máquina, no caso o \cod{s1} e o \cod{s2}. A opção \cod{peer} indica a porta correspondente no outro switch.
+  \item \cod{type=vxlan}: cria a ponta de um túnel. A opção \cod{remote\_ip} indica o endereço da outra máquina e \cod{key} identifica o túnel, o que permite distinguir os dois túneis entre as mesmas máquinas.
+  \item \cod{ofport\_request}: define o número da porta, usado depois nos intents.
+  \item \cod{set-controller}: define o endereço do ONOS. O \cod{10.0.2.2} é o endereço do computador visto pelas máquinas virtuais.
+\end{itemize}
+
+O túnel é necessário porque os switches estão em máquinas diferentes. O VXLAN encapsula os quadros Ethernet em pacotes UDP, na porta 4789, e com isso o \cod{s3} se conecta ao \cod{s1} e ao \cod{s2} como se estivessem ligados por um cabo.
+
+\pagebreak
+\subsection{Verificação}
+
+\begin{lstlisting}[style=shell]
+../Demo2/onos.sh app deactivate org.onosproject.fwd
+../Demo2/onos.sh apps -a -s
+../Demo2/onos.sh devices -s
+../Demo2/onos.sh links
+./vms.sh dc1 sudo timeout 10 tcpdump -n -i dc0 -c 6 udp port 4789 | grep VXLAN
+\end{lstlisting}
+
+\begin{itemize}
+  \item \cod{onos.sh}: executa um comando na CLI do ONOS por SSH.
+  \item \cod{app deactivate}: desativa um aplicativo do ONOS. O \cod{org.onosproject.fwd} é o \emph{Reactive Forwarding}.
+  \item \cod{apps -a -s}: lista os aplicativos ativos (\cod{-a}) em formato resumido (\cod{-s}).
+  \item \cod{devices -s} e \cod{links}: listam os switches e os enlaces conhecidos pelo ONOS.
+  \item \cod{tcpdump}: captura pacotes na interface \cod{dc0} (\cod{-i}), sem converter endereços em nomes (\cod{-n}), e encerra após 6 pacotes (\cod{-c 6}). O filtro \cod{udp port 4789} seleciona o tráfego VXLAN.
+  \item \cod{timeout 10}: limita a captura a 10~s.
+\end{itemize}
+
+O \cod{fwd} não aparece entre os aplicativos ativos. Os três switches estão conectados e há 6 enlaces, que correspondem às 3 ligações da Figura~\ref{fig:cenario}, contadas uma vez em cada sentido. A captura mostrou pacotes nos dois túneis (\cod{vni 1} e \cod{vni 2}), enviados pelo próprio ONOS para descobrir os enlaces.
+
+% ------------------------------------------------------------ 3
+\section{Contêineres e serviço}
+
+\subsection{Implementação}
+
+O script \cod{conteineres.sh} cria os contêineres LXC, liga cada um ao seu switch e inicia o serviço:
+
+\begin{table}[H]
+  \centering
+  \caption{Contêineres do cenário.}\label{tab:cont}
+  \begin{tabular}{lllll}
+    \toprule
+    Contêiner & Máquina & Switch/porta & IP & MAC \\
+    \midrule
+    \cod{servidor} & \cod{dc1} & \cod{s1/1} & \cod{10.20.0.10} & \cod{00:16:3e:00:00:01} \\
+    \cod{cliente} & \cod{dc1} & \cod{s2/1} & \cod{10.20.0.20} & \cod{00:16:3e:00:00:02} \\
+    \cod{servidor2} & \cod{dc2} & \cod{s3/4} & \cod{10.20.0.30} & \cod{00:16:3e:00:00:03} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Na primeira execução, o script instala o LXC e o CRIU nas duas máquinas. Em seguida, a função \cod{conteiner} é chamada para cada contêiner, com o nome, o switch, a porta e os finais do IP e do MAC:
+
+\begin{lstlisting}[style=shell]
+conteiner servidor s1 1 10 01
+\end{lstlisting}
+
+A função cria o contêiner, grava a sua configuração, inicia-o e o liga ao switch. O trecho a seguir mostra os comandos principais para o \cod{servidor}:
+
+\begin{lstlisting}[style=shell]
+sudo lxc-create -n servidor -t busybox
+sudo lxc-start -n servidor
+sudo ip link set v-servidor up
+sudo ovs-vsctl add-port s1 v-servidor -- set interface v-servidor ofport_request=1
+\end{lstlisting}
+
+\begin{itemize}
+  \item \cod{lxc-create}: cria o contêiner com o nome indicado (\cod{-n}) a partir do modelo \cod{busybox} (\cod{-t}), um sistema mínimo que já inclui o servidor HTTP.
+  \item \cod{lxc-start}: inicia o contêiner.
+  \item \cod{ip link set ... up}: ativa a interface do contêiner no lado da máquina virtual.
+  \item \cod{ovs-vsctl add-port}: adiciona essa interface ao switch. A opção \cod{ofport\_request} define o número da porta.
+\end{itemize}
+
+A ligação é feita por um par de interfaces virtuais (\emph{veth}). Uma delas é a \cod{eth0} do contêiner e a outra, \cod{v-servidor}, é a que o script adiciona ao switch. O MTU dos contêineres é de 1450 bytes, pois o VXLAN acrescenta 50 bytes a cada pacote e o limite da rede entre os datacenters é de 1500.
+
+O serviço é uma página HTTP com o nome do contêiner e um contador, que aumenta uma unidade por segundo. A página é gerada pelo programa a seguir, executado dentro dos dois servidores, e publicada na porta 80 pelo \cod{httpd} do BusyBox:
+
+\begin{lstlisting}[style=shell]
+n=0
+while true; do
+    echo "$(hostname): contador em $n" > /www/novo
+    mv /www/novo /www/index.html
+    n=$((n + 1))
+    sleep 1
+done
+\end{lstlisting}
+
+O texto é gravado em um arquivo temporário e depois renomeado com \cod{mv}, para que a página nunca seja lida pela metade. O valor é mantido apenas na memória do processo, de modo que uma reinicialização o faria voltar a zero. Essa característica permite verificar, na migração, se o estado foi preservado.
+
+\subsection{Verificação}
+
+\begin{lstlisting}[style=shell]
+./vms.sh dc1 sudo lxc-ls -f
+./vms.sh dc1 "sudo ovs-ofctl -O OpenFlow13 show s1 | grep addr"
+./vms.sh dc1 sudo lxc-attach -n servidor -- wget -q -O - http://127.0.0.1
+\end{lstlisting}
+
+\begin{itemize}
+  \item \cod{lxc-ls -f}: lista os contêineres da máquina em forma de tabela, com o estado e o endereço de cada um.
+  \item \cod{ovs-ofctl show}: lista as portas do switch com os seus números. A opção \cod{-O OpenFlow13} define a versão do protocolo e o \cod{grep addr} mantém apenas as linhas das portas.
+  \item \cod{lxc-attach -n servidor -{}-}: executa o comando seguinte dentro do contêiner \cod{servidor}.
+  \item \cod{wget -q -O -}: acessa a página e a exibe no terminal (\cod{-O -}), sem mensagens de progresso (\cod{-q}).
+\end{itemize}
+
+Os comandos foram repetidos para os demais contêineres e switches. Os três contêineres estavam em execução, nas portas da Tabela~\ref{tab:cont}, e os dois servidores responderam ao acesso feito de dentro deles.
+
+% ------------------------------------------------------------ 4
+\section{Encaminhamento com intents}
+
+\subsection{Sem intents}
+
+\begin{lstlisting}[style=shell]
+./vms.sh dc1 sudo lxc-attach -n cliente -- ping -c 4 -W 1 10.20.0.10
+./vms.sh dc1 sudo lxc-attach -n cliente -- ping -c 4 -W 1 10.20.0.30
+../Demo2/onos.sh intents -m
+\end{lstlisting}
+
+A opção \cod{-c 4} envia 4 pacotes e \cod{-W 1} aguarda no máximo 1~s pela resposta. O comando \cod{intents -m} apresenta a quantidade de intents em cada estado. Sem o \emph{Reactive Forwarding} e sem intents, nenhuma regra encaminha os pacotes do cliente, e a perda foi de 100\% para os dois servidores (Figura~\ref{fig:sem}).
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=.8\linewidth]{prints/1_sem_intents.png}
+  \caption{Pings do cliente sem intents instalados.}\label{fig:sem}
+\end{figure}
+
+\subsection{Point To Point Intents}
+
+Cada Point To Point Intent conecta uma porta de switch a outra em um único sentido. Por isso, foram criados dois para cada servidor, um para a ida e outro para a volta:
+
+\begin{lstlisting}[style=shell]
+# cliente <-> servidor
+../Demo2/onos.sh add-point-intent --key ida-servidor --ethDst 00:16:3e:00:00:01 of:0000000000000002/1 of:0000000000000001/1
+../Demo2/onos.sh add-point-intent --key volta-servidor --ethDst 00:16:3e:00:00:02 of:0000000000000001/1 of:0000000000000002/1
+# cliente <-> servidor2
+../Demo2/onos.sh add-point-intent --key ida-servidor2 --ethDst 00:16:3e:00:00:03 of:0000000000000002/1 of:0000000000000003/4
+../Demo2/onos.sh add-point-intent --key volta-servidor2 --ethDst 00:16:3e:00:00:02 of:0000000000000003/4 of:0000000000000002/1
+\end{lstlisting}
+
+Cada comando recebe a porta em que o tráfego entra na rede e, em seguida, a porta em que ele sai. No primeiro, a entrada é a porta 1 do \cod{s2}, à qual o \cod{cliente} está conectado, e a saída é a porta 1 do \cod{s1}, à qual o \cod{servidor} está conectado. O caminho entre as duas é calculado pelo ONOS.
+
+A opção \cod{-{}-ethDst} restringe o intent aos pacotes com o MAC de destino informado, o que distingue os dois servidores, já que o tráfego do cliente entra sempre pela mesma porta. A opção \cod{-{}-key} atribui um nome ao intent, usado na migração para substituí-lo.
+
+\subsection{Resultados}
+
+Com os quatro intents instalados, os pings foram repetidos e o serviço foi acessado pelo cliente com \cod{wget}. As regras foram consultadas com \cod{flows -s -n}, que as lista em formato resumido (\cod{-s}) e omite as do próprio ONOS (\cod{-n}).
+
+\begin{table}[H]
+  \centering
+  \caption{Acesso do cliente aos servidores.}\label{tab:acesso}
+  \begin{tabular}{lcccc}
+    \toprule
+    & \multicolumn{2}{c}{Perda no ping} & Tempo médio & Serviço \\
+    \cmidrule(lr){2-3}
+    Destino & Sem intents & Com intents & de resposta & HTTP \\
+    \midrule
+    \cod{servidor} (\cod{dc1}) & 100\% & 0\% & 0,247~ms & responde \\
+    \cod{servidor2} (\cod{dc2}) & 100\% & 0\% & 1,763~ms & responde \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Os intents geraram 8 regras, 2 no \cod{s1}, 4 no \cod{s2} e 2 no \cod{s3}. O \cod{s2} tem mais regras porque o cliente está ligado a ele e os dois caminhos passam por esse switch. O tempo de resposta do \cod{servidor2} é maior porque os pacotes atravessam o túnel e a rede entre as máquinas virtuais.
+
+\subsection{Uso do túnel}
+
+Para verificar quais pacotes passam pelo túnel, a interface \cod{dc0} foi monitorada durante um ping para cada servidor:
+
+\begin{lstlisting}[style=shell]
+./vms.sh dc1 "(sleep 1; sudo lxc-attach -n cliente -- ping -c 4 10.20.0.30 > /dev/null) & sudo timeout 6 tcpdump -l -n -i dc0 udp port 4789 2> /dev/null | grep ICMP"
+\end{lstlisting}
+
+\begin{itemize}
+  \item \cod{(sleep 1; ...) \&}: executa o ping em segundo plano após 1~s, quando a captura já foi iniciada.
+  \item \cod{timeout 6}: encerra a captura após 6~s.
+  \item \cod{tcpdump -l}: exibe cada pacote assim que é capturado.
+  \item \cod{grep ICMP}: mantém apenas os pacotes do ping. Para o \cod{servidor}, foi usado \cod{grep -c}, que exibe somente a quantidade.
+\end{itemize}
+
+Nenhum pacote do ping para o \cod{servidor} foi capturado. No ping para o \cod{servidor2}, foram capturados 8, correspondentes às 4 requisições e às 4 respostas (Figura~\ref{fig:tunel}). Portanto, apenas o tráfego destinado ao outro datacenter utiliza o túnel.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=.8\linewidth]{prints/2_uso_do_tunel.png}
+  \caption{Pacotes ICMP capturados entre os datacenters: nenhum para o \cod{servidor} e 8 para o \cod{servidor2}.}\label{fig:tunel}
+\end{figure}
+
+% ------------------------------------------------------------ 5
+\section{Migração do servidor}
+
+\subsection{Implementação}
+
+A migração transfere o contêiner \cod{servidor} da \cod{dc1} para a \cod{dc2} com o estado dos seus processos. Para isso, é usado o CRIU (\emph{Checkpoint/Restore In Userspace}), que salva em arquivos a memória e os demais recursos dos processos e os restaura a partir desses arquivos. O script \cod{migrar.sh} executa quatro passos, cujos comandos principais são:
+
+\begin{lstlisting}[style=shell]
+# 1. na dc1: salva o estado
+sudo lxc-checkpoint -n servidor -s -D /var/tmp/estado-servidor
+sudo ovs-vsctl del-port v-servidor
+# 2. copia da dc1 para a dc2
+./vms.sh dc1 "sudo tar -C / --numeric-owner -cf - var/lib/lxc/servidor var/tmp/estado-servidor" | ./vms.sh dc2 "sudo tar -C / --numeric-owner -xpf -"
+# 3. na dc2: restaura o servidor
+sudo lxc-checkpoint -n servidor -r -d -D /var/tmp/estado-servidor
+sudo ovs-vsctl add-port s3 v-servidor -- set interface v-servidor ofport_request=1
+# 4. refaz os intents
+../Demo2/onos.sh add-point-intent --key ida-servidor --ethDst 00:16:3e:00:00:01 of:0000000000000002/1 of:0000000000000003/1
+../Demo2/onos.sh add-point-intent --key volta-servidor --ethDst 00:16:3e:00:00:02 of:0000000000000003/1 of:0000000000000002/1
+\end{lstlisting}
+
+\begin{enumerate}
+  \item \textbf{Salvar o estado.} O \cod{lxc-checkpoint} usa o CRIU para gravar o estado dos processos na pasta indicada (\cod{-D}) e para o contêiner em seguida (\cod{-s}). O \cod{del-port} remove a sua porta do \cod{s1}.
+  \item \textbf{Copiar.} O primeiro \cod{tar} reúne o sistema de arquivos do contêiner e o estado salvo (\cod{-c}), e o segundo os extrai na \cod{dc2} com as mesmas permissões (\cod{-xp}). A opção \cod{-f -} faz com que os dados passem de um para o outro sem arquivo intermediário, \cod{-C /} define a raiz como pasta de origem e de destino e \cod{-{}-numeric-owner} mantém os números de usuário e grupo dos arquivos.
+  \item \textbf{Restaurar.} O \cod{lxc-checkpoint} restaura o contêiner (\cod{-r}) em segundo plano (\cod{-d}). Em seguida, a sua interface é adicionada à porta 1 do \cod{s3}.
+  \item \textbf{Refazer os intents.} Os dois intents do \cod{servidor} são enviados novamente, com a porta 1 do \cod{s3} no lugar da porta 1 do \cod{s1}. Como as chaves são as mesmas, eles substituem os anteriores, e o ONOS recalcula o caminho.
+\end{enumerate}
+
+Antes de cada passo, o script exibe o tempo decorrido desde o início, em milissegundos. Se o \cod{servidor} já estiver na \cod{dc2}, a migração não é executada.
+
+\subsection{Execução}
+
+O contador foi consultado antes e depois da migração, e um ping do cliente foi mantido durante o processo:
+
+\begin{lstlisting}[style=shell]
+./vms.sh dc1 sudo lxc-attach -n cliente -- wget -q -O - http://10.20.0.10
+./vms.sh dc1 sudo lxc-attach -n cliente -- ping -c 20 10.20.0.10 & sleep 3; ./migrar.sh; wait
+./vms.sh dc1 sudo lxc-attach -n cliente -- wget -q -O - http://10.20.0.10
+\end{lstlisting}
+
+O \cod{\&} executa o ping em segundo plano, o \cod{sleep 3} aguarda 3~s antes do início da migração e o \cod{wait} aguarda o término do ping.
+
+\subsection{Resultados}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=.72\linewidth]{prints/3_migracao.png}
+  \caption{Ping do cliente durante a migração e valor do contador após o término.}\label{fig:migracao}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{Duração.} A migração foi concluída em 1,41~s. O salvamento do estado levou 0,44~s, a cópia 0,25~s, a restauração 0,45~s e a atualização dos intents 0,28~s.
+  \item \textbf{Interrupção.} Dos 20 pacotes enviados, 19 foram respondidos. Foi perdido apenas o de número 4, enviado durante a migração.
+  \item \textbf{Estado.} O contador estava em 156 antes da migração e em 175 depois dela. Como não voltou a zero, o processo foi restaurado, e não reiniciado.
+  \item \textbf{Endereço.} O cliente continuou a acessar o serviço em \cod{10.20.0.10}, pois o contêiner manteve o IP e o MAC.
+\end{itemize}
+
+Após a migração, o \cod{servidor} está parado na \cod{dc1} e em execução na \cod{dc2} (Figura~\ref{fig:depois}).
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=.8\linewidth]{prints/4_depois.png}
+  \caption{Contêineres de cada máquina após a migração.}\label{fig:depois}
+\end{figure}
+
+\begin{table}[H]
+  \centering
+  \caption{Regras geradas pelos intents antes e depois da migração.}
+  \begin{tabular}{lcccc}
+    \toprule
+    & \cod{s1} & \cod{s2} & \cod{s3} & Total \\
+    \midrule
+    Antes & 2 & 4 & 2 & 8 \\
+    Depois & 0 & 3 & 4 & 7 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+O \cod{s1} deixou de ter regras de intents porque o caminho até o \cod{servidor} passou a ser direto, do \cod{s2} para o \cod{s3}. O total diminuiu em uma regra porque as respostas dos dois servidores chegam ao \cod{s2} pela mesma porta e com o mesmo destino, e uma única regra atende às duas. O tempo de resposta do \cod{servidor} aumentou para cerca de 1,5~ms, próximo ao do \cod{servidor2}, pois o tráfego passou a utilizar o túnel.
+
+% ------------------------------------------------------------ 6
+\section{Problemas encontrados}
+
+\begin{itemize}
+  \item \textbf{Versão do CRIU.} A versão disponível no Ubuntu 22.04 (3.16.1) salvava o estado do contêiner, mas falhava ao restaurá-lo. O problema foi resolvido com a versão 4.3, do repositório do projeto.
+  \item \textbf{Console do contêiner.} O CRIU não conseguia salvar o terminal associado ao contêiner. O console foi desativado na configuração do LXC.
+  \item \textbf{Interface no OVS.} Na restauração, o CRIU tentava adicionar a interface do contêiner ao OVS como se fosse uma bridge do Linux, o que não é permitido. A ligação passou a ser feita pelos scripts, com \cod{ovs-vsctl}.
+  \item \textbf{Intents de execuções anteriores.} O ONOS mantém os intents quando os switches são desconectados e os instala novamente quando eles retornam. Em uma das execuções, isso permitiu o acesso a um servidor antes da criação dos intents. O script \cod{limpa\_onos.sh}, executado antes de cada teste, passou a removê-los.
+\end{itemize}
+
+% ------------------------------------------------------------ 7
+\section{Código e vídeo}
+
+O código está no GitHub, na pasta \cod{MIRA}, com os comandos e as saídas no arquivo \cod{commands.md}. O vídeo da demonstração, \cod{MIRA.webm}, tem 5min37s e está no Google Drive. Ele apresenta a criação do cenário, o acesso aos dois datacenters e a migração.
+
+\begin{itemize}
+  \item \textbf{Código:} \linkcodigo
+  \item \textbf{Vídeo:} \linkvideos
+\end{itemize}
+
+\begin{thebibliography}{9}
+  \bibitem{mira} R.~A. Addad, D.~L.~C. Dutra, T.~Taleb, M.~Bagaa e H.~Flinck, ``MIRA!: An SDN-Based Framework for Cross-Domain Fast Migration of Ultra-Low Latency 5G Services'', \emph{2018 IEEE Global Communications Conference (GLOBECOM)}, 2018, pp.~1--6, doi: 10.1109/GLOCOM.2018.8648002.
+\end{thebibliography}
+
+\end{document}

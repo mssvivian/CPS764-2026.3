@@ -8,7 +8,8 @@
 #    contando todos eles no painel da GUI.
 # 3. Remove do ONOS os hosts que ficaram registrados, para que a próxima
 #    topologia comece do zero.
-# 4. Liga no ONOS a opção purgeOnDisconnection, que apaga as regras de
+# 4. Remove do ONOS os intents, que seriam reinstalados na próxima topologia.
+# 5. Liga no ONOS a opção purgeOnDisconnection, que apaga as regras de
 #    encaminhamento de um switch quando ele se desconecta. Sem ela, as regras
 #    da topologia anterior continuam valendo na próxima (os switches e os MACs
 #    têm os mesmos nomes) e o pingall perde pacotes.
@@ -39,6 +40,14 @@ if [ "$regras" != "0" ]; then
     echo "AVISO: sobraram regras da topologia anterior. Rode 'docker restart onos' e depois este script."
 fi
 
+echo "*** Removendo intents do ONOS"
+for intent in $(curl -s -u "$AUTH" "$ONOS/intents" | python3 -c '
+import sys, json
+for i in json.load(sys.stdin)["intents"]:
+    print(i["appId"] + "/" + i["key"])'); do
+    curl -s -u "$AUTH" -X DELETE "$ONOS/intents/$intent" -o /dev/null && echo "  removido $intent"
+done
+
 echo "*** Removendo switches desconectados do ONOS"
 for dev in $(curl -s -u "$AUTH" "$ONOS/devices" | python3 -c '
 import sys, json
@@ -57,7 +66,7 @@ for h in json.load(sys.stdin)["hosts"]:
 done
 
 echo "*** Estado do ONOS:"
-for item in devices links hosts; do
+for item in devices links hosts intents; do
     n=$(curl -s -u "$AUTH" "$ONOS/$item" | python3 -c "import sys, json; print(len(json.load(sys.stdin)['$item']))")
     echo "  $item: $n"
 done
